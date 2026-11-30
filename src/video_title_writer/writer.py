@@ -64,6 +64,8 @@ class PackageResult(Result):
     tags: List[str] = field(default_factory=list)
     hashtags: List[str] = field(default_factory=list)
     sources: Dict[str, str] = field(default_factory=dict)  # "titles"/"description"/"tags" -> "ai" or "fallback"
+    thumb_headline: str = ""     # only when package(..., thumbnail=True): 2-4 words, ALL CAPS, max 20 characters
+    thumb_scene: str = ""        # only when package(..., thumbnail=True): one sentence describing a background picture
 
 
 def parse_json(text: Any) -> Optional[Any]:
@@ -162,11 +164,12 @@ class TitleWriter:
         self._finish_tags(self._take_tags(data, facts, res), facts, res)
         return res
 
-    def package(self, facts: Dict, credits: Optional[List] = None, n: int = 5, style: Optional[str] = None) -> PackageResult:
-        """Title(s), description and tags from ONE AI call, each part checked on its own."""
+    def package(self, facts: Dict, credits: Optional[List] = None, n: int = 5, style: Optional[str] = None, thumbnail: bool = False) -> PackageResult:
+        """Title(s), description and tags from ONE AI call, each part checked on its own.
+        thumbnail=True also asks, in the same call, for a thumbnail headline and a one-sentence background scene."""
         facts = self._facts(facts)
         res = PackageResult()
-        data = self._ask(facts, ["titles", "description", "tags"], res, n=n, style=style)
+        data = self._ask(facts, ["titles", "description", "tags"] + (["thumbnail"] if thumbnail else []), res, n=n, style=style)
         tt = TitlesResult()
         got = self._take_titles(data, facts, n, tt)
         self._finish_titles(got, facts, n, style, tt)
@@ -182,7 +185,23 @@ class TitleWriter:
             res.notes += ["%s: %s" % (name, x) for x in part.notes]
         res.used_ai = tt.used_ai or dd.used_ai or tg.used_ai
         res.fallback = tt.fallback or dd.fallback or tg.fallback
+        if thumbnail:
+            res.thumb_headline, res.thumb_scene = self._take_thumb(data, facts, res)
         return res
+
+    def _take_thumb(self, data, facts: Dict, res: Result):
+        """The thumbnail words from the AI, checked; empty strings when the AI gave nothing usable (the caller builds its own)."""
+        d = data if isinstance(data, dict) else {}
+        lang = facts["language"]
+        head = " ".join(R.clean_text(d.get("thumb_headline")).split()).upper()
+        if head and (len(head) > 24 or len(head.split()) > 5 or R.banned_in(head, lang) or "#" in head):
+            res.notes.append("thumbnail headline rejected")
+            head = ""
+        scene = R.clean_text(d.get("thumb_scene"))
+        if scene and (len(scene) > 220 or re.search(r"https?://|www\.|@", scene) or R.banned_in(scene, lang)):
+            res.notes.append("thumbnail scene rejected")
+            scene = ""
+        return head, scene
 
     # ------------------------------------------------------------------ facts
     @staticmethod
@@ -216,6 +235,7 @@ class TitleWriter:
                       "- %s." % KIND_STYLE.get(group, KIND_STYLE["default"]),
                       "- 35 to 58 characters, never over 70. Put the main keyword (\"%s\") early." % topic,
                       "- Not allowed: %s, hashtags, more than one emoji, more than one ALL-CAPS word." % ", ".join(R.BANNED["en"][:12]),
+                      "- Mix these styles: question, reaction (what the player did or said), stakes (what could go wrong), contrast (expected vs what happened), pov, wait (builds anticipation).",
                       "- Never claim anything that is not in the facts.",
                       "- Do not speak as the player (no I / my / we)." if names else "- Write in a natural voice.",
                       "Feel of good titles (copy the feel, never the words):"]
@@ -231,6 +251,11 @@ class TitleWriter:
         if "tags" in parts:
             lines += ["TAGS: \"tags\": 10-15 search phrases people type (no # sign, each under 30 characters, most important first).", ""]
             keys.append("tags (array)")
+        if "thumbnail" in parts:
+            lines += ["THUMBNAIL:",
+                      "- \"thumb_headline\": 2-4 words, ALL CAPS, max 20 characters, an emotion or curiosity trigger that is NOT the same as the title (like NO WAY!, HE PANICKED, WAIT FOR IT).",
+                      "- \"thumb_scene\": ONE sentence describing a vivid, colourful background picture that matches the moment (setting, action, mood, lighting). No text, no real people, no names.", ""]
+            keys += ["thumb_headline", "thumb_scene"]
         lines.append("Return ONLY a JSON object with the keys: " + ", ".join(keys) + ".")
         return "\n".join(x for x in lines if x is not None and not (x == "" and False))
 

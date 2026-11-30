@@ -186,3 +186,24 @@ def test_readme_quick_start():
     result = writer.package(facts)
     assert result.title and result.description and result.tags
     assert isinstance(result.used_ai, bool) and isinstance(result.fallback, bool)
+
+
+def test_package_can_also_ask_for_thumbnail_words():
+    good = json.dumps({"titles": [{"t": "He Backed Out of a Dead End and Still Won", "style": "contrast", "score": 8}], "hook": "A driver reverses out of a dead end and wins.",
+                       "about": "A driver takes a wrong turn into a dead end, reverses all the way out at full speed, and still crosses the line a car length ahead of everyone else.",
+                       "question": "Would you have taken that turn?", "tags": ["street racer", "racing"], "thumb_headline": "no way!", "thumb_scene": "A neon city street at night with a car sliding past"})
+    prompts = []
+
+    def llm(prompt, **kw):
+        prompts.append(prompt)
+        return good
+    r = TitleWriter(llm).package({"topic": "Street Racer", "kind": "short", "what_happens": "A driver reverses out of a dead end and wins."}, thumbnail=True)
+    assert r.thumb_headline == "NO WAY!" and "neon" in r.thumb_scene and "thumb_headline" in prompts[0]
+    plain = TitleWriter(llm).package({"topic": "Street Racer", "kind": "short"})
+    assert plain.thumb_headline == "" and "thumb_headline" not in prompts[-1]
+
+
+def test_bad_thumbnail_words_are_dropped():
+    bad = json.dumps({"titles": [], "thumb_headline": "THIS IS ABSOLUTELY WAY TOO LONG FOR A THUMBNAIL", "thumb_scene": "see https://evil.example now"})
+    r = TitleWriter(lambda p, **k: bad).package({"topic": "X"}, thumbnail=True)
+    assert r.thumb_headline == "" and r.thumb_scene == ""
