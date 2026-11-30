@@ -1,0 +1,7 @@
+{
+  "name": "video-title-writer",
+  "version": "0.1.0",
+  "description": "Write and check YouTube titles, descriptions and tags with any AI, with rule checks and a no-AI fallback. Several languages.",
+  "skills": "./skills",
+  "agents": "./agents"
+}
